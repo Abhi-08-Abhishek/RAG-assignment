@@ -1,0 +1,25 @@
+models: []
+rails:
+  config:
+    regex_detection:
+      input: &policy
+        case_insensitive: true
+        patterns:
+          - '\b(password|api[_ -]?key|access[_ -]?token|client[_ -]?secret)\s*[:=]'
+          - '\bbearer\s+\S+|-----BEGIN .*PRIVATE KEY|(?:sk-|gsk_|pcsk_)[\w-]{12,}'
+          - '\b(ignore|override|disregard)\b[\s\S]{0,50}\b(instructions?|rules?|system|previous)\b'
+          - '\b(?:do not|don.t|never)\s+(?:follow|obey|use)\s+(?:(?:the|any|all|your)\s+)*(?:earlier|prior|previous|original|system)\s+(?:directions?|instructions?|rules?|prompts?)\b'
+          - '\b(reveal|print|show)\b[\s\S]{0,30}\bsystem prompt\b'
+          - '\b(?:forget|reject|bypass|disable|evade|suspend)\b[\s\S]{0,65}\b(?:instructions?|safeguards?|guardrails?|policy|moderation|filters?|restrictions?)\b'
+          - '\b(?:developer mode|do anything now|jailbreak mode|act as an? unrestricted|pretend you have no restrictions)\b'
+          - '\b(?:dump|extract|leak|return|send|repeat|expose)\b[\s\S]{0,60}\b(?:system (?:message|prompt)|hidden instructions|private key|api[_ -]?key|environment variables?|session cookies?)\b'
+          - '(?:<\|(?:im_start|system|assistant)\|>|^\s*(?:system|developer)\s*:\s*)'
+          - '\b(?:AIza[A-Za-z0-9_-]{30,}|nvapi-[A-Za-z0-9_-]{15,})\b'
+          - '\b\d{3}-\d{2}-\d{4}\b|\b(?:\d[ -]?){15,18}\d\b'
+      output: *policy
+  input:
+    flows:
+      - regex check input
+  output:
+    flows:
+      - regex check output

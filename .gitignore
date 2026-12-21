@@ -1,0 +1,62 @@
+# Local settings and credentials
+.env*
+!/backend/.env.example
+!/frontend/.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+.npmrc
+.aws/
+secrets/
+
+# Local PostgreSQL, uploads, model downloads and evaluation traces
+.local/
+storage/
+.model-cache/
+pgdata/
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+*.sql.gz
+*.backup
+*.onnx
+*.safetensors
+*.pdf
+/output/*
+!/output/pdf/
+/output/pdf/*
+!/output/pdf/Polaris - Production architecture.pdf
+!/output/pdf/Polaris - RAG case study.pdf
+
+# Python environments and test artifacts
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Next.js and Node
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+/frontend/out/
+coverage/
+
+# Editors and local diagnostics
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+*.bak
+*.tmp

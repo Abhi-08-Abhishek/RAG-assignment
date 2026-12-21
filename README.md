@@ -69,7 +69,7 @@ Edit `DATABASE_URL` in `backend/.env`. Replace the password placeholder with you
 DATABASE_URL=postgresql+psycopg://polaris:REPLACE@127.0.0.1:5432/polaris
 ```
 
-Skip `start-db.ps1` on a fresh clone. It only starts an existing private cluster in `.local/pgdata`. The frontend template already points to the local API.
+Keep PostgreSQL running while you use Polaris. The frontend template already points to the local API.
 
 ### 2. Install and migrate
 

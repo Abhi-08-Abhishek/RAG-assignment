@@ -50,7 +50,6 @@ Select `PDF_PARSER=docling` and set `PARSER_TIMEOUT_SECONDS=480` in the local ba
 
 ```powershell
 # From the repository root with PostgreSQL already running.
-# Only use .\start-db.ps1 if you have an existing .local/pgdata cluster.
 Set-Location backend
 .\.venv\Scripts\python.exe -m alembic upgrade head
 .\.venv\Scripts\python.exe -m app.worker

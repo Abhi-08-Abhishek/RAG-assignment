@@ -11,7 +11,8 @@ ROOT = Path(__file__).resolve().parents[2]
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ROOT / ".env", extra="ignore", hide_input_in_errors=True)
     production: bool = False
-    trusted_hosts: str = "127.0.0.1,localhost,testserver"
+    trusted_hosts: str
+    prompt_guard_base_url: str = ""
     allow_registration: bool = True
     pdf_parser: Literal["pymupdf", "docling"] = "pymupdf"
     parser_url: str = ""
@@ -53,8 +54,8 @@ class Settings(BaseSettings):
         if self.s3_endpoint and not self.s3_endpoint.startswith("https://"):
             raise ValueError("Storage endpoint must use HTTPS.")
         if self.production:
-            if self.parser_url != "http://parser:7100" and not self.parser_url.startswith("https://"):
-                raise ValueError("Use the isolated parser or an HTTPS parser endpoint.")
+            if not self.parser_url.startswith("https://") or not urlsplit(self.parser_url).hostname:
+                raise ValueError("Production requires an HTTPS parser endpoint.")
             if any(urlsplit(url).scheme != "https" or not urlsplit(url).hostname for url in self.origins):
                 raise ValueError("Production requires HTTPS origins.")
             if self.allow_registration or any("*" in host or host == "testserver" for host in self.hosts):

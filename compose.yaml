@@ -1,0 +1,104 @@
+name: polaris
+
+x-app: &app
+  image: polaris-backend:local
+  env_file: ${BACKEND_ENV_FILE:?Set BACKEND_ENV_FILE}
+  environment:
+    DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
+    WEB_ORIGINS: ${WEB_ORIGINS:?Set WEB_ORIGINS}
+    TRUSTED_HOSTS: ${TRUSTED_HOSTS:?Set TRUSTED_HOSTS}
+    PARSER_URL: ${PARSER_URL:?Set PARSER_URL}
+    PARSER_TIMEOUT_SECONDS: ${PARSER_TIMEOUT_SECONDS:?Set PARSER_TIMEOUT_SECONDS}
+    UVICORN_HOST: ${LISTEN_HOST:?Set LISTEN_HOST}
+    UVICORN_PORT: ${API_PORT:?Set API_PORT}
+  volumes:
+    - documents:/app/storage
+    - ${MODEL_CACHE:?Set MODEL_CACHE}:/app/.model-cache
+  networks: [default, database, parsing]
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a random hex password in .env}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    networks: [database]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  parser:
+    image: polaris-backend:local
+    pull_policy: never
+    command: python -m uvicorn app.parser.service:app
+    environment:
+      UVICORN_HOST: ${LISTEN_HOST}
+      UVICORN_PORT: ${PARSER_PORT:?Set PARSER_PORT}
+      PARSER_TIMEOUT_SECONDS: ${PARSER_TIMEOUT_SECONDS}
+      PARSER_ARTIFACTS: /app/.model-cache/models
+      HF_HUB_OFFLINE: "1"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      OMP_NUM_THREADS: "2"
+    networks: [parsing]
+    volumes:
+      - ${MODEL_CACHE}:/app/.model-cache:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('${PARSER_URL}/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    <<: *app
+    build: ./backend
+    command:
+      - sh
+      - -ec
+      - |
+        python -m app.guardrails.detector
+        python -m alembic upgrade head
+        exec python -m uvicorn app.main:app
+    ports:
+      - "${PUBLISH_HOST:?Set PUBLISH_HOST}:${API_PORT}:${API_PORT}"
+    depends_on:
+      db: { condition: service_healthy }
+      parser: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('${API_INTERNAL_ORIGIN}/api/v1/health/ready', timeout=8)"]
+      interval: 10s
+      timeout: 10s
+      start_period: 120s
+      retries: 12
+
+  worker:
+    <<: *app
+    pull_policy: never
+    command: python -m app.worker
+    depends_on:
+      backend: { condition: service_healthy }
+
+  frontend:
+    build: ./frontend
+    image: polaris-frontend:local
+    environment:
+      API_INTERNAL_ORIGIN: ${API_INTERNAL_ORIGIN:?Set API_INTERNAL_ORIGIN}
+      PORT: ${WEB_PORT:?Set WEB_PORT}
+      HOSTNAME: ${LISTEN_HOST}
+    ports:
+      - "${PUBLISH_HOST}:${WEB_PORT}:${WEB_PORT}"
+    depends_on:
+      backend: { condition: service_healthy }
+
+networks:
+  database: { internal: true }
+  parsing: { internal: true }
+
+volumes:
+  postgres:
+  documents:
+  models:

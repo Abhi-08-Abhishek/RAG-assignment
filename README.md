@@ -42,7 +42,43 @@ flowchart TD
 - **Memory** uses the current request, a sliding window of four turns by default, a summary of older turns and notes the reader explicitly saves. Notes can help interpret follow-ups across chats. The open PDF supplies the evidence.
 - **Evaluation** compares keyword, vector, combined and reranked results. Label an expected page to measure top-five hits and mean reciprocal rank. Review an answer separately for correctness.
 
-## Run a fresh clone
+## Run with Docker Compose
+
+Use Docker Desktop in Linux container mode or Docker Engine with Compose v2. From the repository root, run these commands in PowerShell 7.2 or newer. They preserve existing settings and generate a private database password on first use.
+
+```powershell
+if (-not (Test-Path .env)) {
+    $password = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+    (Get-Content .env.example) -replace '^POSTGRES_PASSWORD=$', "POSTGRES_PASSWORD=$password" |
+        Set-Content .env -Encoding utf8NoBOM
+}
+if (-not (Test-Path backend/.env)) { Copy-Item backend/.env.example backend/.env }
+docker compose config --quiet
+docker compose up --build -d --wait
+docker compose ps
+```
+
+Open [the dashboard](http://127.0.0.1:4000) and upload a text PDF. The first build downloads the CPU dependencies. The API verifies the pinned prompt guard, downloads missing files and applies migrations before the worker and frontend start. With provider keys blank, a question returns an excerpt and a page link.
+
+| File | What to set |
+| --- | --- |
+| [Root .env](.env.example) | Compose ports, private service URLs, browser origins, trusted hosts, model cache and PostgreSQL settings. Keep the generated password for the lifetime of the database volume. |
+| [backend/.env](backend/.env.example) | Provider credentials, model selection, retrieval settings and the prompt guard download location. Compose overrides the local database and network addresses. |
+| [frontend/.env](frontend/.env.example) | Used only when running Next.js outside Docker. The frontend container gets its API origin and listening settings from Compose at runtime. |
+
+The API listens on port 7000 by default. Only the dashboard and API publish ports, both on loopback. PostgreSQL and the parser use separate private networks. The API, worker and parser share one image. Only the API and worker receive provider settings. Docker uses a separate PostgreSQL volume and a shared document volume. It leaves your local development database and uploads untouched.
+
+**Docling and OCR.** The default parser is PyMuPDF. To reuse downloaded models, set `MODEL_CACHE=./backend/.model-cache` in the root `.env` if the directory is writable by the container user. Otherwise use the default volume and download the models once after building.
+
+```powershell
+docker compose run --rm --no-deps backend docling-tools models download layout tableformer rapidocr --rapidocr-backend-lang onnxruntime:en --output-dir /app/.model-cache/models
+```
+
+Set `PDF_PARSER=docling` in `backend/.env` and run `docker compose up -d --wait` to apply the change. Use the same command after editing ports or keys. Check progress with `docker compose logs -f backend worker parser`. Stop with `docker compose down` to retain data and models.
+
+This Compose setup is for local development. See [production checks](docs/operations.md#before-any-production-use) before exposing the application.
+
+## Run locally without Docker
 
 These commands use PowerShell 7 on Windows, Git, Python 3.12, uv, PostgreSQL 17 and Node.js 24 with npm. The first setup needs internet access to download dependencies and the local screening model. **You can test text PDFs without any cloud API keys.** With the provider keys blank, Polaris returns matching source excerpts and page links.
 
@@ -69,7 +105,7 @@ Edit `DATABASE_URL` in `backend/.env`. Replace the password placeholder with you
 DATABASE_URL=postgresql+psycopg://polaris:REPLACE@127.0.0.1:5432/polaris
 ```
 
-Keep PostgreSQL running while you use Polaris. The frontend template already points to the local API.
+If you have an older `backend/.env`, copy `TRUSTED_HOSTS` and `PROMPT_GUARD_BASE_URL` from the backend template and adjust the hosts for your setup. Keep PostgreSQL running while you use Polaris. The frontend template already points to the local API.
 
 ### 2. Install and migrate
 

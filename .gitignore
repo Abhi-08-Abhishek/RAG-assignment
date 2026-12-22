@@ -1,5 +1,6 @@
 # Local settings and credentials
 .env*
+!/.env.example
 !/backend/.env.example
 !/frontend/.env.example
 *.pem

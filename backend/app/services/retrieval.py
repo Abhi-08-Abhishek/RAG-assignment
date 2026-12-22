@@ -65,7 +65,9 @@ def fusion(*lists):
 def retrieve(db: Session, chat: Conversation, ctx: Context, image_page: int | None = None):
     started = perf_counter()
     query = rewrite(ctx)
-    check(query)
+    # The API screened the original question before memory lookup.
+    if query != ctx.question:
+        check(query)
     words = terms(query)
     visual = bool(image_page or VISUAL.search(ctx.question))
     keywords = lexical(db, chat, words)

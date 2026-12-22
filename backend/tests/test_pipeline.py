@@ -224,6 +224,54 @@ def test_local_guard_protects_chat_and_memory_before_models(client, calls, monke
     assert client.post(path + "/ask", json={"question": "Flights in April?"}).status_code == 200
 
 
+def test_only_changed_queries_need_another_screen(client, calls, monkeypatch):
+    path = upload_pdf(client)
+    seen = []
+    classify = checks.detector.is_injection
+
+    def observe(text):
+        seen.append(text)
+        return classify(text)
+
+    monkeypatch.setattr(checks.detector, "is_injection", observe)
+    question = "Flights in April?"
+    assert client.post(path + "/ask", json={"question": question}).status_code == 200
+    assert seen.count(question) == 1
+    follow_up = "Tell me more"
+    assert client.post(path + "/ask", json={"question": follow_up}).status_code == 200
+    assert follow_up in seen and follow_up + " " + question in seen
+
+
+def test_concurrent_guard_failure_reaches_both_callers(monkeypatch):
+    from concurrent.futures import Future, ThreadPoolExecutor
+    from threading import Event
+
+    joined = Event()
+
+    class ObservedFuture(Future):
+        def result(self, timeout=None):
+            joined.set()
+            return super().result(timeout)
+
+    def fail(text):
+        assert joined.wait(timeout=5)
+        raise RuntimeError("Guard unavailable")
+
+    monkeypatch.setattr(checks.detector, "Future", ObservedFuture)
+    monkeypatch.setattr(checks.detector, "_classify", fail)
+    with ThreadPoolExecutor(2) as pool:
+        tasks = [pool.submit(checks.check, "Maple seats?") for _ in range(2)]
+        for task in tasks:
+            with pytest.raises(HTTPException) as error:
+                task.result(timeout=10)
+            assert error.value.status_code == 503
+    assert joined.is_set() and not checks.detector._pending
+    monkeypatch.setattr(checks.detector, "_classify", lambda text: True)
+    with pytest.raises(HTTPException) as error:
+        checks.check("Maple seats?")
+    assert error.value.status_code == 422
+
+
 def test_guard_scans_overflow_and_rejects_invalid_scores(monkeypatch):
     import numpy as np
 

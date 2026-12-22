@@ -42,11 +42,39 @@ def test_numeric_units_depend_on_cited_evidence():
     assert answers.validate(reply, [passage], False) is None
 
 
+def test_guard_download_uses_configured_source_and_reuses_cache(tmp_path, monkeypatch):
+    import hashlib
+    from contextlib import contextmanager
+
+    import httpx
+    from app.guardrails import detector
+
+    source = "https://models.example.org/resolve"
+    content = b"test weights"
+    requests = []
+
+    @contextmanager
+    def download(method, url, **kwargs):
+        requests.append(url)
+        yield httpx.Response(200, content=content, request=httpx.Request(method, url))
+
+    monkeypatch.setattr(detector, "DIRECTORY", tmp_path)
+    monkeypatch.setattr(detector, "FILES", {"weights": hashlib.sha256(content).hexdigest()})
+    monkeypatch.setattr(httpx, "stream", download)
+    monkeypatch.setattr(settings, "prompt_guard_base_url", "")
+    with pytest.raises(ValueError, match="PROMPT_GUARD_BASE_URL"):
+        detector.prepare()
+    monkeypatch.setattr(settings, "prompt_guard_base_url", source + "/")
+    detector.prepare()
+    detector.prepare()
+    assert requests == [f"{source}/{detector.REVISION}/weights"]
+
+
 def test_configuration_refuses_unsafe_production_defaults():
     with pytest.raises(ValidationError):
         Settings(production=True, web_origins="http://localhost:4000")
     with pytest.raises(ValidationError):
-        Settings(production=True, parser_url="http://parser:7100", web_origins="https://example.org", allow_registration=True)
+        Settings(production=True, parser_url="https://parser.example.org", web_origins="https://example.org", allow_registration=True)
 
 
 def test_registration_and_limits(client, monkeypatch):

@@ -1,6 +1,7 @@
 """CPU-only input screening. Run this module once at setup to fetch the pinned weights."""
 import hashlib
 import threading
+from concurrent.futures import Future
 from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -17,6 +18,8 @@ FILES = {
 }
 # Bound memory on concurrent requests, including the first load in each process.
 _lock = threading.Lock()
+_pending_lock = threading.Lock()
+_pending: dict[str, Future[bool]] = {}
 
 
 def verify(path: Path, expected: str):
@@ -27,17 +30,20 @@ def verify(path: Path, expected: str):
 
 def prepare():
     import httpx
+    from app.core.config import settings
 
     DIRECTORY.mkdir(parents=True, exist_ok=True)
-    base = f"https://huggingface.co/Horizon-Labs/prompt-injection-guard-small/resolve/{REVISION}"
+    base = settings.prompt_guard_base_url.rstrip("/")
     for name, digest in FILES.items():
         target = DIRECTORY / Path(name).name
         if target.is_file():
             verify(target, digest)
             continue
+        if not base.startswith("https://"):
+            raise ValueError("Set PROMPT_GUARD_BASE_URL to an HTTPS model source.")
         with TemporaryDirectory(dir=DIRECTORY) as temp:
             incoming = Path(temp) / target.name
-            with httpx.stream("GET", f"{base}/{name}", follow_redirects=True, timeout=90) as response:
+            with httpx.stream("GET", f"{base}/{REVISION}/{name}", follow_redirects=True, timeout=90) as response:
                 response.raise_for_status()
                 with incoming.open("wb") as stream:
                     for chunk in response.iter_bytes(1024 * 1024):
@@ -67,6 +73,27 @@ def ready():
 
 
 def is_injection(text: str) -> bool:
+    """Share an identical in-flight classification. Never cache completed decisions."""
+    task = Future()
+    with _pending_lock:
+        current = _pending.setdefault(text, task)
+    if current is not task:
+        return current.result()
+
+    try:
+        result = _classify(text)
+    except BaseException as exc:
+        task.set_exception(exc)
+        raise
+    else:
+        task.set_result(result)
+        return result
+    finally:
+        with _pending_lock:
+            del _pending[text]
+
+
+def _classify(text: str) -> bool:
     with _lock:
         tokenizer, model = _load()
         tokens = tokenizer.encode(text)
